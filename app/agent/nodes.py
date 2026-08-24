@@ -1,0 +1,335 @@
+import re
+from langgraph.runtime import Runtime
+from app.agent.state import EmailState
+from app.agent.context import AgentContext
+from app.integrations.gmail.reader import get_message, parse_message
+from app.integrations.gmail.sender import send_reply
+from email.utils import parseaddr
+
+# ================================================== #
+#                     < READ > 
+# ================================================== #
+def read_email_node(state: EmailState, runtime: Runtime[AgentContext]):
+
+    gmail_client = runtime.context.gmail_client
+
+    email = get_message(
+        gmail_client,
+        state["message_id"]
+    )
+
+    parsed_email = parse_message(email)
+
+    sender_name, _ = parseaddr(
+        parsed_email["sender"]
+    )
+
+    return {
+        "thread_id": parsed_email["thread_id"],
+        "rfc_message_id": parsed_email["rfc_message_id"],
+        "sender": parsed_email["sender"],
+        "customer_name": sender_name,
+        "subject": parsed_email["subject"],
+        "body": parsed_email["body"],
+        "error": ""
+    }
+
+# ================================================== #
+#                    < CLASSIFY >
+# ================================================== #
+def classify_email_node(state: EmailState, runtime: Runtime[AgentContext]):
+
+    llm = runtime.context.llm
+
+    prompt = f"""
+    You are an email support classifier.
+
+    Classify the email into exactly ONE category:
+
+    FAQ
+    ORDER
+    GENERAL
+
+    Email subject:
+    {state["subject"]}
+
+    Email body:
+    {state["body"]}
+
+    Return ONLY the category.
+    """
+
+    result = llm.invoke(prompt)
+
+    intent = result.content.strip().upper()
+
+    if intent not in ["FAQ", "ORDER", "GENERAL"]:
+        intent = "GENERAL"
+
+    return {
+        "intent": intent
+    }
+
+# ================================================== #
+#                  < Email ROUTER >
+# ================================================== #
+def route_email_node(state: EmailState):
+
+    if state["intent"] == "FAQ":
+        return "faq"
+
+    if state["intent"] == "ORDER":
+        return "order"
+
+    return "general"
+
+# ================================================== #
+#                      < FAQ >
+# ================================================== #
+FAQ_CONTEXT = """
+Company refund policy:
+Customers can request a refund within 14 days of purchase.
+
+Shipping policy:
+Standard shipping usually takes 3-5 business days.
+
+Support hours:
+Customer support is available Sunday through Thursday,
+from 9 AM to 5 PM.
+"""
+
+def faq_node(state: EmailState):
+
+    return {
+        "context": FAQ_CONTEXT
+    }
+
+# ================================================== #
+#                     < ORDERS >
+# ================================================== #
+ORDERS = {
+    "1001": {
+        "status": "shipped",
+        "estimated_delivery": "August 25"
+    },
+    "1002": {
+        "status": "processing",
+        "estimated_delivery": "August 27"
+    }
+}
+
+
+def order_node(state: EmailState):
+
+    email_text = (
+        state["subject"]
+        + "\n"
+        + state["body"]
+    )
+
+    match = re.search(
+        r"\b\d{4,}\b",
+        email_text
+    )
+
+    if not match:
+
+        return {
+            "context": """
+            We could not identify an order number.
+            Ask the customer to provide their order number.
+            """
+        }
+
+    order_id = match.group()
+
+    order = ORDERS.get(order_id)
+
+    if not order:
+
+        return {
+            "context": f"""
+            Order {order_id} was not found.
+            Ask the customer to verify the order number.
+            """
+        }
+
+    return {
+        "context": f"""
+        Order number: {order_id}
+        Status: {order["status"]}
+        Estimated delivery: {order["estimated_delivery"]}
+        """
+    }
+
+# ================================================== #
+#                     < GENERAL >
+# ================================================== #
+def general_node(state: EmailState):
+
+    return {
+        "context": """
+        This is a general customer support email.
+        Answer politely and honestly.
+        Do not invent company policies.
+        """
+    }
+
+# ================================================== #
+#                 < GENERATE REPLY >
+# ================================================== #
+def generate_reply_node(state: EmailState, runtime: Runtime[AgentContext]):
+
+    settings = runtime.context.settings
+
+    llm = runtime.context.llm
+    
+    prompt = f"""
+    You are a customer support email agent.
+
+    Write a reply TO THE CUSTOMER.
+
+    Agent name:
+    {settings.AGENT_NAME}
+
+    Agent role:
+    {settings.AGENT_ROLE}
+
+    Customer email:
+
+    Customer name:
+    {state["customer_name"]}
+
+    Subject:
+    {state["subject"]}
+
+    Body:
+    {state["body"]}
+
+    Relevant information:
+    {state["context"]}
+
+    Rules:
+    - You are replying to the customer.
+    - Do NOT answer questions as if you are the customer.
+    - Do NOT pretend to be the customer.
+    - Do NOT say that you are doing well.
+    - Do NOT invent information.
+    - Use only the relevant information provided.
+    - If the customer is greeting you or asking how you are,
+    respond briefly and professionally, then address their request.
+    - Use the customer's name when available.
+    - Never use placeholders such as [Customer Name].
+    - Do not include a subject line.
+    - Return only the email body.
+
+    Signature:
+    You MUST end the email with exactly:
+
+    Best regards,
+    {settings.AGENT_NAME}
+    {settings.AGENT_ROLE}
+    """
+
+    result = llm.invoke(prompt)
+
+    return {
+        "draft_reply": result.content.strip()
+    }
+
+# ================================================== #
+#                < VALIDATE REPLY >
+# ================================================== #
+def validate_reply_node(state: EmailState, runtime: Runtime[AgentContext]):
+
+    llm_judge = runtime.context.llm_judge
+
+    prompt = f"""
+    Check whether the following reply is fully supported
+    by the provided information.
+
+    Information:
+    {state["context"]}
+
+    Reply:
+    {state["draft_reply"]}
+
+    Return ONLY:
+    YES
+    or
+    NO
+    """
+
+    result = llm_judge.invoke(prompt)
+
+    valid = (
+        result.content.strip().upper() == "YES"
+    )
+
+    return {
+        "reply_valid": valid,
+        "retry_count": ( 
+            state["retry_count"] + 1
+            if not valid 
+            else state["retry_count"]
+        )
+    }
+
+# ================================================== #
+#                < VALIDATION ROUTER >
+# ================================================== #
+def route_after_validation(state: EmailState):
+
+    if state["reply_valid"]:
+        return "send"
+    
+    if state["retry_count"] >= 2:
+        return "error"
+
+    return "regenerate"
+
+# ================================================== #
+#                      < ERROR >
+# ================================================== #
+def error_node(state: EmailState):
+
+    return {
+        "error": "Failed to generate a valid reply after maximum retries."
+    }
+
+# ================================================== #
+#                   < SEND REPLY >
+# ================================================== #
+def send_email_node(state: EmailState, runtime: Runtime[AgentContext]):
+    
+    gmail_client = runtime.context.gmail_client
+
+    sender = state["sender"]
+
+    # sender might look like:
+    # John Doe <john@example.com>
+    match = re.search(
+        r"<([^>]+)>",
+        sender
+    )
+
+    if match:
+        to_email = match.group(1)
+    else:
+        to_email = sender.strip()
+
+    reply_subject = state["subject"]
+
+    if not reply_subject.lower().startswith("re:"):
+        reply_subject = "Re: " + reply_subject
+
+    send_reply(
+        gmail_client=gmail_client,
+        to=to_email,
+        subject=reply_subject,
+        body=state["draft_reply"],
+        thread_id=state["thread_id"],
+        rfc_message_id=state["rfc_message_id"]
+    )
+
+    return {}
