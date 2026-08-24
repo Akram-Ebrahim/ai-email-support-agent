@@ -6,6 +6,8 @@ from app.agent.graph import build_graph
 from app.agent.context import AgentContext
 from langchain_openai import ChatOpenAI
 from app.core.config import get_settings
+from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.types import Command
 
 def main():
 
@@ -63,11 +65,14 @@ def main():
         settings=settings
     )
 
+    # Set Checkpointer
+    checkpointer = InMemorySaver()
+
     # ==================================================
     #                  < BUILD AGENT >
     # ==================================================
     
-    agent = build_graph()
+    agent = build_graph(checkpointer)
     
     # ==================================================
     #                  < INITIAL STATE >
@@ -84,8 +89,18 @@ def main():
         "context": "",
         "draft_reply": "",
         "reply_valid": False,
+        "approved": False,
         "retry_count": 0,
         "error": "",
+    }
+
+    # ==================================================
+    #                < Agent Config >
+    # ==================================================
+    config = {
+        "configurable": {
+            "thread_id": "email-123"
+        }
     }
 
     # ==================================================
@@ -94,6 +109,7 @@ def main():
     
     result = agent.invoke(
         initial_state,
+        config=config,
         context=context,
     )
 
@@ -112,6 +128,50 @@ def main():
     print("\nAgent Result:")
     print("-" * 60)
     print(result)
+
+    # ==================================================
+    #                    < RESUME >
+    # ==================================================
+    interrupts = result.get("__interrupt__", [])
+
+    if interrupts:
+        interrupt_data = interrupts[0].value
+
+        interrupt_msg = "\n".join([
+            f"\nAgent interrupted due to: {interrupt_data['type']}",
+            f"To: {interrupt_data['to']}",
+            f"Subject: {interrupt_data['subject']}",
+            f"Draft:\n{interrupt_data['draft']}",
+            f"\n{interrupt_data['message']} (T/F)",
+        ])
+
+
+    while True:
+        user_input = input(interrupt_msg + "\n> ").strip().upper()
+
+        if user_input == "T":
+            user_input = True
+            break
+
+        if user_input == "F":
+            user_input = False
+            break
+
+        print("\nPlease enter T or F.\n")
+
+    # ==================================================
+    #                  < FINAL RESULT >
+    # ==================================================
+    final_result = agent.invoke(
+        Command(resume=user_input),
+        config=config,
+        context=context
+    )
+
+    print("\nAgent Final Result:")
+    print("-" * 60)
+    print(final_result)
+
 
 if __name__ == "__main__":
     main()
