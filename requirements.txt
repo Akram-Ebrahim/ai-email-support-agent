@@ -1,0 +1,15 @@
+# SERVER
+fastapi[standard]
+pydantic
+pydantic-settings
+
+# GMAIL
+google-api-python-client
+google-auth-httplib2
+google-auth-oauthlib
+
+# AGENT
+langchain
+langgraph
+langchain_openai
+openai
