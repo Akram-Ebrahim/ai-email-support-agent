@@ -1,5 +1,6 @@
 import re
 from langgraph.runtime import Runtime
+from langgraph.types import interrupt
 from app.agent.state import EmailState
 from app.agent.context import AgentContext
 from app.integrations.gmail.reader import get_message, parse_message
@@ -281,12 +282,40 @@ def validate_reply_node(state: EmailState, runtime: Runtime[AgentContext]):
 def route_after_validation(state: EmailState):
 
     if state["reply_valid"]:
-        return "send"
+        return "approve"
     
     if state["retry_count"] >= 2:
         return "error"
 
     return "regenerate"
+
+# ================================================== #
+#                  < HUMAN APPROVAL >
+# ================================================== #
+def approval_node(state: EmailState):
+
+    approved = interrupt({
+        "type": "email_approval",
+        "message": "Do you want to send this email?",
+        "to": state["sender"],
+        "subject": state["subject"],
+        "draft": state['draft_reply']
+    })
+
+    return {
+        "approved": approved
+    }
+
+# ================================================== #
+#                 < APPROVAL ROUTER >
+# ================================================== #
+def route_after_approve(state: EmailState):
+
+    if state["approved"]:
+        return "send"
+
+    else:
+        return "end"
 
 # ================================================== #
 #                      < ERROR >

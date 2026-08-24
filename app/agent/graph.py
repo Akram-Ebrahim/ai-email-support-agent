@@ -10,12 +10,14 @@ from app.agent.nodes import (
     generate_reply_node,
     validate_reply_node,
     route_after_validation,
+    approval_node,
+    route_after_approve,
     send_email_node,
     error_node
 )
 from app.agent.context import AgentContext
 
-def build_graph():
+def build_graph(checkpointer):
 
     graph = StateGraph(
         state_schema=EmailState,
@@ -29,6 +31,7 @@ def build_graph():
     graph.add_node("general", general_node)
     graph.add_node("generate", generate_reply_node)
     graph.add_node("validate", validate_reply_node)
+    graph.add_node("approve", approval_node)
     graph.add_node("send", send_email_node)
     graph.add_node("error", error_node)
 
@@ -51,12 +54,22 @@ def build_graph():
         "validate",
         route_after_validation,
         {
-            "send": "send",
+            "approve": "approve",
             "regenerate": "generate",
             "error": "error",
+        }
+    )
+    graph.add_conditional_edges(
+        "approve",
+        route_after_approve,
+        {
+            "send": "send",
+            "end": END
         }
     )
     graph.add_edge("send", END)
     graph.add_edge("error", END)
 
-    return graph.compile()
+    return graph.compile(
+        checkpointer=checkpointer
+    )

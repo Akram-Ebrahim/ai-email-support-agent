@@ -13,6 +13,7 @@ class EmailState(TypedDict):
     context: str
     draft_reply: str # llm email response
     reply_valid: bool # if response is valid
+    approved: bool # if human accept to continue
     retry_count: int # retry counter
     error: str # if response is invalid
     
