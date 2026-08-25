@@ -98,6 +98,35 @@ def parse_message(message: dict) -> dict:
     return parsed_message
 
 
+def get_history(gmail_client, start_history_id: str):
+
+    return gmail_client.users().history().list(
+        userId="me",
+        startHistoryId=start_history_id,
+        historyTypes=["messageAdded"],
+    ).execute()
+
+
+def get_added_message_ids(
+    history: dict,
+) -> list[str]:
+
+    message_ids = []
+
+    for record in history.get("history", []):
+
+        for item in record.get("messagesAdded", []):
+
+            message = item.get("message", {})
+
+            message_id = message.get("id")
+
+            if message_id:
+                message_ids.append(message_id)
+
+    return message_ids
+
+
 def _extract_body(payload: dict) -> str:
     """
     Extract plain text body from Gmail message payload.

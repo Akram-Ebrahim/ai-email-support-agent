@@ -7,6 +7,11 @@ from app.integrations.gmail.client import get_client
 from app.agent.context import AgentContext
 from app.agent.graph import build_graph
 from app.core.config import Settings
+from app.integrations.gmail.reader import (
+    get_history, 
+    get_added_message_ids
+)
+from app.integrations.gmail.sync import GmailSyncStore
 
 class AgentService:
 
@@ -50,6 +55,9 @@ class AgentService:
         self.agent = build_graph(
             checkpointer=checkpointer
         )
+
+        # Gmail Store
+        self.sync_store = GmailSyncStore()
 
     def run(self, message_id: str):
 
@@ -98,6 +106,43 @@ class AgentService:
             config=config,
             context=self.context,
         )
+
+    def handle_gmail_notification(self, history_id: str):
+
+        last_history_id = self.sync_store.get_history_id()
+
+        if last_history_id is None:
+
+            self.sync_store.save_history_id(
+                history_id
+            )
+
+            return []
+
+        history = get_history(
+            self.context.gmail_client,
+            start_history_id=history_id,
+        )
+
+        message_ids = get_added_message_ids(
+            history
+        )
+
+        results = []
+
+        for message_id in message_ids:
+
+            result = self.run(
+                message_id
+            )
+
+            results.append(result)
+
+        self.sync_store.save_history_id(
+            history_id
+        )
+
+        return results
 
 
     def _get_config(self, thread_id: str):

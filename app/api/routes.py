@@ -1,39 +1,76 @@
 from fastapi import APIRouter, status, Request
 from fastapi.responses import JSONResponse
+from app.integrations.gmail.webhook import decode_notification
 
 router = APIRouter()
 
+# @router.post("/webhook")
+# def email_webhook(request: Request, message_id: str):
+
+#     result = request.app.state.agent_service.run(
+#         message_id=message_id
+#     )
+
+#     if result["error"]:
+#         request.app.state.logger.error(
+#             "Agent failed: %s",
+#             result["error"]
+#         )
+
+#         return JSONResponse(
+#             status_code=status.HTTP_400_BAD_REQUEST,
+#             content={
+#                 "error": result["error"]
+#             }
+#         ) 
+
+
+#     return JSONResponse(
+#         status_code=status.HTTP_200_OK,
+#         content={
+#             "status": "waiting_for_approval",
+#             "thread_id": result["graph_thread_id"],
+#             "sender": result["sender"],
+#             "subject": result["subject"],
+#             "draft": result["draft_reply"],
+#         }
+#     )
+
 @router.post("/webhook")
-def email_webhook(request: Request, message_id: str):
+async def email_webhook(request: Request):
 
-    result = request.app.state.agent_service.run(
-        message_id=message_id
-    )
+    payload = await request.json()
 
-    if result["error"]:
-        request.app.state.logger.error(
-            "Agent failed: %s",
-            result["error"]
+    try:
+
+        notification = decode_notification(
+            payload["message"]["data"]
+        )
+
+        history_id = notification["historyId"]
+
+        results = request.app.state.agent_service.handle_gmail_notification(
+            history_id=history_id
+        )
+
+        return {
+            "status": "processed",
+            "history_id": history_id,
+            "messages": len(results),
+        }
+
+    except Exception as e:
+
+        request.app.state.logger.exception(
+            "Failed to process Gmail notification"
         )
 
         return JSONResponse(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content={
-                "error": result["error"]
+                "error": str(e)
             }
-        ) 
-
-
-    return JSONResponse(
-        status_code=status.HTTP_200_OK,
-        content={
-            "status": "waiting_for_approval",
-            "thread_id": result["graph_thread_id"],
-            "sender": result["sender"],
-            "subject": result["subject"],
-            "draft": result["draft_reply"],
-        }
-    )
+        )
 
 @router.post("/approval/{thread_id}")
 def approve_email(request: Request, thread_id: str, approved: bool):
