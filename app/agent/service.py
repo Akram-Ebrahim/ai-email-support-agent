@@ -12,6 +12,7 @@ from app.integrations.gmail.reader import (
     get_added_message_ids
 )
 from app.integrations.gmail.sync import GmailSyncStore
+from app.integrations.gmail.watcher import start_watch
 
 class AgentService:
 
@@ -121,7 +122,7 @@ class AgentService:
 
         history = get_history(
             self.context.gmail_client,
-            start_history_id=history_id,
+            start_history_id=last_history_id,
         )
 
         message_ids = get_added_message_ids(
@@ -143,6 +144,13 @@ class AgentService:
         )
 
         return results
+
+    def start_gmail_watch(self):
+
+        return start_watch(
+            self.context.gmail_client,
+            topic_name=self.context.settings.GMAIL_PUBSUB_TOPIC
+        )
 
 
     def _get_config(self, thread_id: str):

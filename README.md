@@ -48,14 +48,13 @@ The agent can read incoming emails, understand their intent, retrieve relevant i
 - ✅ Gmail OAuth authentication
 - ✅ Groq API integration
 - ✅ Gmail API integration
-
-### In Progress
-
-- Gmail email reading
-- LangGraph workflow
-- Email intent classification
-- AI-generated email replies
-- Reply validation
+- ✅ Gmail email reading
+- ✅ LangGraph workflow
+- ✅ Email intent classification
+- ✅ AI-generated email replies
+- ✅ Reply validation
+- ✅ Human-in-the-loop approval
+- ✅ FastAPI API
 
 ### Planned
 
@@ -63,9 +62,7 @@ The agent can read incoming emails, understand their intent, retrieve relevant i
 - Vector database
 - Order lookup tools
 - Customer lookup tools
-- Human-in-the-loop approval
 - Gmail automatic email processing
-- FastAPI API
 - Multimodal support
 - - Images
 - - Audio

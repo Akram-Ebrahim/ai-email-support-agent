@@ -15,6 +15,13 @@ async def startup(app: FastAPI):
     agent_service = AgentService(settings)
     app.state.agent_service = agent_service
 
+    # Watcher
+    watch_result = app.state.agent_service.start_gmail_watch()
+    logger.info(
+        "Gmail watch started: %s",
+        watch_result
+    )
+
 
 async def shutdown(app: FastAPI):
     pass

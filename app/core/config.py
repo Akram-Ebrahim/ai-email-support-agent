@@ -9,6 +9,9 @@ class Settings(BaseSettings):
     OPENAI_API_BASE: str
     LLM_MODEL_NAME: str
 
+    GMAIL_PUBSUB_TOPIC: str
+    NGROK_AUTH_TOKEN: str
+
     class Config:
         env_file = ".env"
 

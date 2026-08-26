@@ -1,45 +1,18 @@
 from fastapi import APIRouter, status, Request
 from fastapi.responses import JSONResponse
 from app.integrations.gmail.webhook import decode_notification
+import logging
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
-
-# @router.post("/webhook")
-# def email_webhook(request: Request, message_id: str):
-
-#     result = request.app.state.agent_service.run(
-#         message_id=message_id
-#     )
-
-#     if result["error"]:
-#         request.app.state.logger.error(
-#             "Agent failed: %s",
-#             result["error"]
-#         )
-
-#         return JSONResponse(
-#             status_code=status.HTTP_400_BAD_REQUEST,
-#             content={
-#                 "error": result["error"]
-#             }
-#         ) 
-
-
-#     return JSONResponse(
-#         status_code=status.HTTP_200_OK,
-#         content={
-#             "status": "waiting_for_approval",
-#             "thread_id": result["graph_thread_id"],
-#             "sender": result["sender"],
-#             "subject": result["subject"],
-#             "draft": result["draft_reply"],
-#         }
-#     )
 
 @router.post("/webhook")
 async def email_webhook(request: Request):
 
     payload = await request.json()
+
+    logger.info("Pub/Sub notification: %s", payload)
 
     try:
 
@@ -53,6 +26,8 @@ async def email_webhook(request: Request):
             history_id=history_id
         )
 
+        print("results:\n", results)
+
         return {
             "status": "processed",
             "history_id": history_id,
@@ -61,7 +36,7 @@ async def email_webhook(request: Request):
 
     except Exception as e:
 
-        request.app.state.logger.exception(
+        logger.exception(
             "Failed to process Gmail notification"
         )
 
