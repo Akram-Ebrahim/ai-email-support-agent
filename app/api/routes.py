@@ -1,21 +1,30 @@
 from fastapi import APIRouter, status, Request
 from fastapi.responses import JSONResponse
 from app.integrations.gmail.webhook import decode_notification
-import logging
-
-logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
 @router.post("/webhook")
 async def email_webhook(request: Request):
 
-    payload = await request.json()
-
-    logger.info("Pub/Sub notification: %s", payload)
+    logger = request.app.state.logger
 
     try:
+        payload = await request.json()
 
+    except Exception:
+        logger.exception("Invalid webhook payload")
+
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content={
+                "error": "Invalid JSON payload"
+            }
+        )
+
+    logger.info("Pub/Sub notification: %s", payload)
+    
+    try:
         notification = decode_notification(
             payload["message"]["data"]
         )
@@ -26,7 +35,7 @@ async def email_webhook(request: Request):
             history_id=history_id
         )
 
-        print("results:\n", results)
+        logger.info("Notification handled successfully")
 
         return {
             "status": "processed",
@@ -50,12 +59,21 @@ async def email_webhook(request: Request):
 @router.post("/approval/{thread_id}")
 def approve_email(request: Request, thread_id: str, approved: bool):
 
+    logger = request.app.state.logger
+
     result = request.app.state.agent_service.resume(
         thread_id=thread_id,
         approved=approved
     )
 
     if result["error"]:
+
+        logger.exception(
+            "Failed to resume thread %s: %s",
+            thread_id,
+            result["error"]
+        )
+
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST,
             content={
@@ -63,6 +81,12 @@ def approve_email(request: Request, thread_id: str, approved: bool):
             }
         )
 
+
+    logger.info(
+        "Thread %s resumed with approval: %s",
+        thread_id,
+        approved
+    )
 
     return JSONResponse(
         status_code=status.HTTP_200_OK,
