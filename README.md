@@ -55,19 +55,16 @@ The agent can read incoming emails, understand their intent, retrieve relevant i
 - ✅ Reply validation
 - ✅ Human-in-the-loop approval
 - ✅ FastAPI API
+- ✅ Dockerization
 
 ### Planned
 
-- RAG knowledge base
-- Vector database
-- Order lookup tools
-- Customer lookup tools
-- Gmail automatic email processing
-- Multimodal support
-- - Images
-- - Audio
-- - PDF attachments
-- Better monitoring and logging
+- Queue + Worker
+- UI for approval/notifications
+- RAG + VectorDB
+- Customer/Order tools
+- Attachments (PDF/Image/Audio)
+- monitoring and logging
 
 ## Tech Stack
 
@@ -209,13 +206,22 @@ pip install -r requirements.txt
 
 ## Environment Variables
 
-Create a `.env` file:
+Copy `.env.example` content to `.env` file:
+
+```bash
+cp .env.example .env
+```
+
+`.env` content
 
 ```text
-APP_NAME
-APP_VERSION
-OPENAI_API_KEY
-OPENAI_API_BASE
+AGENT_NAME=
+AGENT_ROLE=
+OPENAI_API_KEY=
+OPENAI_API_BASE=
+LLM_MODEL_NAME=
+GMAIL_PUBSUB_TOPIC=
+NGROK_AUTH_TOKEN=
 ```
 
 ## Running the Agent
