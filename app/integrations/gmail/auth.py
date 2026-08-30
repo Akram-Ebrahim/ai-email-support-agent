@@ -3,6 +3,7 @@ from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from google.auth.transport.requests import Request
 import logging
+from google.auth.exceptions import RefreshError
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +27,26 @@ def google_auth() -> Credentials:
 
         # Refresh expired credentials
         if creds and creds.expired and creds.refresh_token:
-            creds.refresh(Request())
+
+            try:
+                creds.refresh(Request())
+
+            except RefreshError:
+                logger.warning(
+                    "Gmail token expired or revoked. "
+                    "Starting OAuth flow again."
+                )
+
+                flow = InstalledAppFlow.from_client_secrets_file(
+                    "credentials.json",
+                    SCOPES
+                )
+
+                creds = flow.run_local_server(
+                    port=0,
+                    open_browser=False
+                )
+
 
         # Run OAuth flow
         else:
