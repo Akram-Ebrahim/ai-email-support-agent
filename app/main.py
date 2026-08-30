@@ -8,6 +8,8 @@ from langchain_openai import ChatOpenAI
 from app.core.config import get_settings
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
+from app.services.rag.retriever import Retriever
+from app.integrations.gmail.reader import get_messages
 
 def main():
 
@@ -31,6 +33,18 @@ def main():
     gmail_client = get_client(
         creds=creds
     )
+
+    # ==================================================
+    #               < GMAIL Messages >
+    # ==================================================
+
+    messages = get_messages(gmail_client)
+
+    if not messages:
+        logger.warning("No messages found in inbox")
+        return
+
+    last_message_id = messages[0]["id"]
 
     # ==================================================
     #                     < LLM >
@@ -62,7 +76,8 @@ def main():
         gmail_client=gmail_client,
         llm=llm,
         llm_judge=llm_judge,
-        settings=settings
+        settings=settings,
+        retriever=Retriever()
     )
 
     # Set Checkpointer
@@ -79,7 +94,7 @@ def main():
     # ==================================================
     
     initial_state = {
-        "message_id": "1a030597d49740ef",
+        "message_id": last_message_id,
         "thread_id": "",
         "rfc_message_id": "",
         "sender": "",

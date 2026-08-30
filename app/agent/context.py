@@ -7,3 +7,4 @@ class AgentContext:
     llm: object
     llm_judge: object
     settings: object
+    retriever: object

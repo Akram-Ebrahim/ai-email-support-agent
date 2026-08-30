@@ -170,4 +170,4 @@ token.json
 logs
 
 # data
-data/
+data/gmail_sync.db

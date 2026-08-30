@@ -13,6 +13,7 @@ from app.integrations.gmail.reader import (
 )
 from app.integrations.gmail.sync import GmailSyncStore
 from app.integrations.gmail.watcher import start_watch
+from app.services.rag.retriever import Retriever
 
 class AgentService:
 
@@ -47,6 +48,7 @@ class AgentService:
             llm=llm,
             llm_judge=llm_judge,
             settings=settings,
+            retriever=Retriever()
         )
 
         # Checkpointer

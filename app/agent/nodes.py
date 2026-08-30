@@ -87,22 +87,42 @@ def route_email_node(state: EmailState):
 # ================================================== #
 #                      < FAQ >
 # ================================================== #
-FAQ_CONTEXT = """
-Company refund policy:
-Customers can request a refund within 14 days of purchase.
+def faq_node(state: EmailState, runtime: Runtime[AgentContext]):
 
-Shipping policy:
-Standard shipping usually takes 3-5 business days.
+    retriever = runtime.context.retriever
 
-Support hours:
-Customer support is available Sunday through Thursday,
-from 9 AM to 5 PM.
-"""
+    query = (
+        state["subject"]
+        + "\n"
+        + state["body"]
+    )
 
-def faq_node(state: EmailState):
+    retrieved_chunks = retriever.retrieve(
+        query=query,
+        top_k=5
+    )
+
+    context_parts = []
+    for chunk in retrieved_chunks:
+
+        content = chunk.get("content")
+        metadata = chunk.get("metadata")
+
+        if not content:
+            continue
+
+        context_parts.append(
+            "\n".join([
+                f"Question: {metadata.get("User Question", "")}"
+                f"FAQ Category: {metadata.get("FAQ Category", "")}",
+                f"Answer: {content}",
+            ])
+        )
+
+        context = "\n\n---\n\n".join(context_parts)
 
     return {
-        "context": FAQ_CONTEXT
+        "context": context
     }
 
 # ================================================== #
@@ -119,7 +139,6 @@ ORDERS = {
     }
 }
 
-
 def order_node(state: EmailState):
 
     email_text = (
@@ -134,12 +153,11 @@ def order_node(state: EmailState):
     )
 
     if not match:
-
         return {
-            "context": """
-            We could not identify an order number.
-            Ask the customer to provide their order number.
-            """
+            "context": "\n".join([
+                "We could not identify an order number.",
+                "Ask the customer to provide their order number."
+            ])
         }
 
     order_id = match.group()
@@ -147,7 +165,6 @@ def order_node(state: EmailState):
     order = ORDERS.get(order_id)
 
     if not order:
-
         return {
             "context": f"""
             Order {order_id} was not found.
@@ -162,7 +179,6 @@ def order_node(state: EmailState):
         Estimated delivery: {order["estimated_delivery"]}
         """
     }
-
 # ================================================== #
 #                     < GENERAL >
 # ================================================== #

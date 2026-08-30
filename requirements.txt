@@ -11,5 +11,13 @@ google-auth-oauthlib
 # AGENT
 langchain
 langgraph
-langchain_openai
+langchain-openai
 openai
+
+# RAG
+langchain-community
+langchain-text-splitters
+langchain-huggingface
+torch --find-links https://download.pytorch.org/whl/cpu
+sentence-transformers
+qdrant-client
