@@ -7,92 +7,106 @@ The agent can read incoming emails, understand their intent, retrieve relevant i
 ## Architecture
 
 ```text
-                         Gmail
-                           │
-                           ▼
-                      Email Reader
-                           │
-                           ▼
+                        Gmail
+                          │
+                          ▼
+                     Email Reader
+                          │
+                          ▼
                        LangGraph
-                           │
-                    ┌──────┴────────────┐
-                    │                   │
-                    ▼                   ▼
-                 Classify             Tools
-                    │                   │
-          ┌─────────┼─────────┐         │
-          ▼         ▼         ▼         │
-         FAQ       Order    General     │
-          │         │         │         │
-          ▼         ▼         ▼         │
-         RAG       Tools      LLM ◄─────┘
+                          │
+                    ┌─────┴────────────┐
+                    │                  │
+                    ▼                  ▼
+                 Classify            Tools
+                    │                  │
+          ┌─────────┼─────────┐        │
+          ▼         ▼         ▼        │
+         FAQ       Order    General    │
+          │         │         │        │
+          ▼         ▼         ▼        │
+         RAG       Tools      LLM ◄────┘
           │         │         │
           └─────────┼─────────┘
+                    │
                     ▼
               Generate Reply
                     │
                     ▼
-               Validate Reply
+              Validate Reply
                     │
                     ▼
-                Send Email
+               Human Approval
                     │
                     ▼
-                  Gmail
+                 Send Email
+                    │
+                    ▼
+                   Gmail
 ```
 
-> Note: this diagram is the target design. FAQ and Order currently use static/hardcoded
-> data instead of real RAG and a real orders database — see [Current Progress](#current-progress).
+> Note: FAQ retrieval is implemented using RAG with embeddings and Qdrant.
+> Order requests currently use a hardcoded in-memory lookup and can be replaced with a real database/API integration.
+> General emails are handled directly by the LLM.
 
 ## Features
 
 ### Current
 
-- ✅ Gmail OAuth authentication
-- ✅ Groq (OpenAI-compatible) API integration
-- ✅ Gmail API integration (read + send)
-- ✅ Gmail push notifications via Pub/Sub webhook + history sync (SQLite)
-- ✅ LangGraph workflow (classify → route → generate → validate → approve → send)
-- ✅ Email intent classification (FAQ / Order / General)
-- ✅ AI-generated email replies
-- ✅ Reply validation with retry loop (max 2 retries)
-- ✅ Human-in-the-loop approval (`interrupt` + `/approval/{thread_id}` endpoint)
-- ✅ FastAPI API (`/webhook`, `/approval/{thread_id}`)
-- ✅ Dockerization (`compose.yaml`)
+* ✅ Gmail OAuth authentication
+* ✅ Groq (OpenAI-compatible) API integration
+* ✅ Gmail API integration (read + send)
+* ✅ Gmail push notifications via Pub/Sub webhook + history sync (SQLite)
+* ✅ LangGraph workflow (classify → route → generate → validate → approve → send)
+* ✅ Email intent classification (FAQ / Order / General)
+* ✅ FAQ RAG pipeline using document loading, chunking, embeddings, and Qdrant
+* ✅ Semantic FAQ retrieval using query embeddings and top-k similarity search
+* ✅ Order lookup using a hardcoded in-memory dictionary
+* ✅ AI-generated email replies
+* ✅ Reply validation with retry loop (max 2 retries)
+* ✅ Human-in-the-loop approval (`interrupt` + `/approval/{thread_id}` endpoint)
+* ✅ FastAPI API (`/webhook`, `/approval/{thread_id}`)
+* ✅ Dockerization (`compose.yaml`)
 
 ### Planned
 
-- Real RAG + Vector DB for FAQ context (currently a hardcoded string)
-- Real Order/Customer lookup tools (currently a hardcoded dict)
-- Customer memory (episodic — recall previous emails from the same sender)
-- Reflection loop (judge gives structured feedback, not just YES/NO)
-- Queue + Worker (Celery/Redis) so `/webhook` doesn't process emails synchronously
-- UI for approval/notifications
-- Attachments (PDF/Image/Audio)
-- Real monitoring/observability (beyond basic console/file logging)
-- Evaluation pipeline (Ragas/DeepEval)
+* Real Order/Customer lookup tools using a database or external API
+* Customer memory (episodic — recall previous emails from the same sender)
+* Reflection loop (judge gives structured feedback, not just YES/NO)
+* Queue + Worker (Celery/Redis) so `/webhook` doesn't process emails synchronously
+* UI for approval/notifications
+* Attachments (PDF/Image/Audio)
+* Real monitoring/observability (beyond basic console/file logging)
+* Evaluation pipeline (Ragas/DeepEval)
+* Reranking for retrieved FAQ results
 
 ## Current Progress
 
-The core LangGraph pipeline, Gmail integration, and human-in-the-loop approval flow
-are working end-to-end through the FastAPI service. The "intelligence" layer (RAG,
-real order data, memory) and the "scale" layer (queue/worker, monitoring) are the
-next milestones — see Planned above.
+The core LangGraph pipeline, Gmail integration, and human-in-the-loop approval flow are working end-to-end through the FastAPI service.
+
+The "intelligence" layer currently includes FAQ RAG and basic order lookup, while customer memory is still planned.
+
+The "scale" layer (queue/worker, monitoring) is also planned.
 
 ## Tech Stack
 
-- Python
-- LangGraph
-- LangChain
-- Groq API
-- Gmail API
-- FastAPI
-- SQLite (Gmail history sync)
+* Python
+* LangGraph
+* LangChain
+* Groq API
+* Gmail API
+* FastAPI
+* Qdrant
+* SQLite (Gmail history sync)
+* Hugging Face / Sentence Transformers (Embeddings)
+* Docker / Docker Compose
+* Google Pub/Sub
 
 ## Project Structure
 
 ```text
 email-agent/
+
 │
 ├── app/
 │   ├── main.py                    # deprecated CLI entry point (superseded by server.py)
@@ -102,30 +116,54 @@ email-agent/
 │   │   └── routes.py              # /webhook, /approval/{thread_id}
 │   │
 │   ├── agent/
-│   │   ├── state.py                # EmailState (graph state schema)
-│   │   ├── context.py              # AgentContext (runtime deps: llm, gmail_client, settings)
-│   │   ├── nodes.py                # all graph nodes (read, classify, faq, order, generate, validate, approve, send)
-│   │   ├── graph.py                # builds the LangGraph StateGraph
+│   │   ├── state.py               # EmailState (graph state schema)
+│   │   ├── context.py             # AgentContext (runtime deps: llm, gmail_client, settings)
+│   │   ├── nodes.py               # all graph nodes (read, classify, faq, order, generate, validate, approve, send)
+│   │   ├── graph.py               # builds the LangGraph StateGraph
 │   │   └── service.py              # AgentService: wires everything, runs/resumes the graph
 │   │
 │   ├── integrations/
 │   │   └── gmail/
 │   │       ├── auth.py             # OAuth flow
-│   │       ├── client.py           # Gmail API client
-│   │       ├── reader.py           # fetch + parse messages, history
-│   │       ├── sender.py           # send replies
-│   │       ├── sync.py             # GmailSyncStore (SQLite history_id tracking)
-│   │       ├── watcher.py          # start_watch (Pub/Sub subscription)
-│   │       └── webhook.py          # decode Pub/Sub notification payload
+│   │       ├── client.py            # Gmail API client
+│   │       ├── reader.py            # fetch + parse messages, history
+│   │       ├── sender.py            # send replies
+│   │       ├── sync.py              # GmailSyncStore (SQLite history_id tracking)
+│   │       ├── watcher.py           # start_watch (Pub/Sub subscription)
+│   │       └── webhook.py            # decode Pub/Sub notification payload
+│   │
+│   ├── services/
+│   │   └── rag/
+│   │       ├── base.py
+│   │       ├── loader.py
+│   │       ├── chunker.py
+│   │       ├── embedder.py
+│   │       ├── vector_store.py
+│   │       └── retriever.py
 │   │
 │   └── core/
 │       ├── config.py               # Settings (pydantic-settings, reads .env)
 │       └── logging.py              # console + file logging setup
 │
 ├── data/
-│   └── gmail_sync.db               # generated at runtime, git-ignored
+│   ├── gmail_sync.db               # generated at runtime, git-ignored
+│   └── faqs/
+│       ├── accounts.md
+│       ├── orders.md
+│       ├── payments.md
+│       ├── products.md
+│       ├── refunds.md
+│       ├── shipping.md
+│       ├── subscriptions.md
+│       └── support.md
 │
 ├── tests/
+│   ├── test_gmail.py
+│   ├── test_reader.py
+│   ├── test_sync.py
+│   ├── test_webhook.py
+│   ├── test_rag_ingest.py
+│   └── test_rag_retrieve.py
 │
 ├── .env.example
 ├── .gitignore
@@ -143,33 +181,43 @@ The system processes an email through several stages.
 
 Gmail sends a Pub/Sub push notification to `/webhook` when a new message arrives.
 
+The FastAPI webhook receives the notification, then the Gmail history sync mechanism identifies and retrieves the new message.
+
 ### 2. Classify Email
 
-The LLM determines the type of request: `FAQ`, `ORDER`, or `GENERAL`.
+The LLM determines the type of request:
+
+* `FAQ`
+* `ORDER`
+* `GENERAL`
 
 ### 3. Retrieve Information
 
 Depending on the intent, the agent currently uses:
 
-- FAQ: a hardcoded context string (real RAG planned)
-- Order: a hardcoded in-memory dict lookup (real DB/API planned)
-- General: a generic instruction, relying on the LLM directly
+* **FAQ:** semantic retrieval from the FAQ knowledge base using embeddings and Qdrant.
+* **Order:** a hardcoded in-memory dictionary lookup.
+* **General:** a generic instruction, relying on the LLM directly.
 
 ### 4. Generate Response
 
 The LLM creates a professional response using the available information.
 
+For FAQ and Order requests, the retrieved context is provided to the LLM so that the generated response is grounded in the available data.
+
 ### 5. Validate Response
 
-A second LLM call checks whether the reply is supported by the provided
-information. If not, it retries generation (up to 2 times) before falling
-back to an error state.
+A second LLM call checks whether the reply is supported by the provided information.
+
+If the reply is not sufficiently supported, the system retries generation, up to 2 times, before falling back to an error state.
 
 ### 6. Human Approval + Send
 
-The graph pauses (`interrupt`) and waits for a `POST /approval/{thread_id}`
-call. If approved, the reply is sent through Gmail; otherwise the graph ends
-without sending.
+The graph pauses (`interrupt`) and waits for a `POST /approval/{thread_id}` call.
+
+If approved, the reply is sent through Gmail.
+
+If rejected, the graph ends without sending the email.
 
 ## Installation
 
@@ -177,6 +225,7 @@ without sending.
 
 ```bash
 git clone <repository-url>
+
 cd email-agent
 ```
 
@@ -197,31 +246,37 @@ pip install -r requirements.txt
 ## Gmail API Setup
 
 1. Create a project in Google Cloud Console and enable the Gmail API.
-
 2. Create OAuth credentials for a Desktop application.
-
-3. Download the credentials file and place it in: `credentials.json`
-
+3. Download the credentials file and place it in `credentials.json`.
 4. The first time the application runs, Google OAuth authentication will be required.
-
-5. After authentication, a token.json file will be created.
+5. After authentication, a `token.json` file will be created.
 
 ## Environment Variables
 
 Copy `.env.example` to `.env` and fill in the values:
 
-```bash
-cp .env.example .env
-```
-
 ```text
 AGENT_NAME=
 AGENT_ROLE=
+
 OPENAI_API_KEY=
 OPENAI_API_BASE=
 LLM_MODEL_NAME=
+
 GMAIL_PUBSUB_TOPIC=
 NGROK_AUTH_TOKEN=
+
+LOADER_DIRECTORY=
+CHUNKER_HEADERS_TO_SPLIT=
+
+HF_TOKEN=
+EMBEDDING_MODEL_NAME=
+EMBEDDING_MODEL_SIZE=
+EMBEDDING_MODEL_DISTANCE_METRIC=
+
+VECTOR_STORE_COLLECTION_NAME=
+QDRANT_HOST=
+QDRANT_PORT=
 ```
 
 ## Running the Agent
@@ -254,17 +309,29 @@ Classify → Route → Generate → Validate.
 
 ### Phase 4 — RAG 🚧 (in progress)
 
-Replace hardcoded FAQ context with real document retrieval.
+Implemented the FAQ RAG pipeline:
+
+Document Loading → Chunking → Embeddings → Qdrant → Semantic Retrieval.
 
 ### Phase 5 — Tools 🚧 (in progress)
 
-Replace hardcoded order lookup with a real orders/customers source.
+Currently uses a hardcoded in-memory order lookup.
+
+Next step is replacing it with a real orders/customers database or external API.
 
 ### Phase 6 — Human-in-the-Loop ✅
 
 Generate → Validate → Human Approval → Send / Stop.
 
-### Phase 7 — Production Architecture ✅ (partial)
+### Phase 7 — Production Architecture 🚧
 
 Gmail → Webhook → FastAPI → LangGraph → Human Approval → Gmail.
-Missing: queue/worker, monitoring, and real RAG + tools (see Planned).
+
+Missing:
+
+* Queue/Worker
+* Monitoring/Observability
+* Production-ready RAG improvements
+* Real Order/Customer tools
+* Customer memory
+* Evaluation pipeline
