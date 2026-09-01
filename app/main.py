@@ -10,6 +10,8 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 from app.services.rag.retriever import Retriever
 from app.integrations.gmail.reader import get_messages
+from app.services.memory.service import MemoryService
+from app.db.session import SessionLocal
 
 def main():
 
@@ -69,7 +71,12 @@ def main():
     )
 
     # ==================================================
-    #                  < AGENT CONTEXT >
+    #                < DATABASE SESSION >
+    # ==================================================
+    db = SessionLocal()
+
+    # ==================================================
+    #                 < AGENT CONTEXT >
     # ==================================================
     
     context = AgentContext(
@@ -77,7 +84,8 @@ def main():
         llm=llm,
         llm_judge=llm_judge,
         settings=settings,
-        retriever=Retriever()
+        retriever=Retriever(),
+        memory_service=MemoryService(db)
     )
 
     # Set Checkpointer
@@ -107,6 +115,7 @@ def main():
         "approved": False,
         "retry_count": 0,
         "error": "",
+        "memory": ""
     }
 
     # ==================================================
@@ -114,7 +123,7 @@ def main():
     # ==================================================
     config = {
         "configurable": {
-            "thread_id": "email-123"
+            "thread_id": "email-123" # Agent Thread Id
         }
     }
 
@@ -182,6 +191,8 @@ def main():
         config=config,
         context=context
     )
+
+    db.close()
 
     print("\nAgent Final Result:")
     print("-" * 60)

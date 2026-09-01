@@ -8,3 +8,4 @@ class AgentContext:
     llm_judge: object
     settings: object
     retriever: object
+    memory_service: object

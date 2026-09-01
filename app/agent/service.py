@@ -14,6 +14,8 @@ from app.integrations.gmail.reader import (
 from app.integrations.gmail.sync import GmailSyncStore
 from app.integrations.gmail.watcher import start_watch
 from app.services.rag.retriever import Retriever
+from app.services.memory.service import MemoryService
+from app.db.session import get_db
 
 class AgentService:
 
@@ -42,13 +44,17 @@ class AgentService:
             base_url=settings.OPENAI_API_BASE,
         )
 
+        # Database Session
+        db = get_db()
+
         # Agent Context
         self.context = AgentContext(
             gmail_client=gmail_client,
             llm=llm,
             llm_judge=llm_judge,
             settings=settings,
-            retriever=Retriever()
+            retriever=Retriever(),
+            memory_service=MemoryService(db)
         )
 
         # Checkpointer
@@ -81,6 +87,7 @@ class AgentService:
             "approved": False,
             "retry_count": 0,
             "error": "",
+            "message": ""
         }
 
         config = self._get_config(

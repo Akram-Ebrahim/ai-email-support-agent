@@ -21,3 +21,8 @@ langchain-huggingface
 torch --find-links https://download.pytorch.org/whl/cpu
 sentence-transformers
 qdrant-client
+
+# Database
+sqlalchemy
+alembic
+psycopg[binary]

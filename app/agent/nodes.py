@@ -6,9 +6,11 @@ from app.agent.context import AgentContext
 from app.integrations.gmail.reader import get_message, parse_message
 from app.integrations.gmail.sender import send_reply
 from email.utils import parseaddr
+from app.services.memory.prompts import EXTRACT_MEMORY_PROMPT
+from app.services.memory.schemas import MemoryExtraction
 
 # ================================================== #
-#                     < READ > 
+#                   < READ EMAIL > 
 # ================================================== #
 def read_email_node(state: EmailState, runtime: Runtime[AgentContext]):
 
@@ -36,7 +38,7 @@ def read_email_node(state: EmailState, runtime: Runtime[AgentContext]):
     }
 
 # ================================================== #
-#                    < CLASSIFY >
+#                 < CLASSIFY EMAIL >
 # ================================================== #
 def classify_email_node(state: EmailState, runtime: Runtime[AgentContext]):
 
@@ -72,7 +74,7 @@ def classify_email_node(state: EmailState, runtime: Runtime[AgentContext]):
     }
 
 # ================================================== #
-#                  < Email ROUTER >
+#                  < EMAIL ROUTER >
 # ================================================== #
 def route_email_node(state: EmailState):
 
@@ -119,7 +121,7 @@ def faq_node(state: EmailState, runtime: Runtime[AgentContext]):
             ])
         )
 
-        context = "\n\n---\n\n".join(context_parts)
+    context = "\n\n---\n\n".join(context_parts)
 
     return {
         "context": context
@@ -180,7 +182,7 @@ def order_node(state: EmailState):
         """
     }
 # ================================================== #
-#                     < GENERAL >
+#                    < GENERAL >
 # ================================================== #
 def general_node(state: EmailState):
 
@@ -190,6 +192,29 @@ def general_node(state: EmailState):
         Answer politely and honestly.
         Do not invent company policies.
         """
+    }
+
+# ================================================== #
+#                  < LOAD MEMORY >
+# ================================================== #
+def load_memory_node(state: EmailState, runtime: Runtime[AgentContext]):
+
+    memory_service = runtime.context.memory_service
+
+    _, customer_email = parseaddr(
+        state["sender"]
+    )
+
+    interactions = memory_service.get_recent_interactions(
+        customer_email=customer_email
+    )
+
+    memory = memory_service.format_for_llm(
+        interactions=interactions
+    )
+
+    return {
+        "memory": memory
     }
 
 # ================================================== #
@@ -204,37 +229,31 @@ def generate_reply_node(state: EmailState, runtime: Runtime[AgentContext]):
     prompt = f"""
     You are a customer support email agent.
 
-    Write a reply TO THE CUSTOMER.
+    # Customer memory:
+    {state.get("memory", "No previous interactions found.")}
 
-    Agent name:
-    {settings.AGENT_NAME}
+    # Current email:
 
-    Agent role:
-    {settings.AGENT_ROLE}
-
-    Customer email:
-
-    Customer name:
+    ## Customer name:
     {state["customer_name"]}
 
-    Subject:
+    ## Subject:
     {state["subject"]}
 
-    Body:
+    ## Body:
     {state["body"]}
 
-    Relevant information:
+    ## Relevant information:
     {state["context"]}
 
+    Generate a professional and helpful reply.
+
     Rules:
-    - You are replying to the customer.
+    - Use customer memory only when relevant.
+    - Do not invent facts.
+    - Prefer the current email and retrieved context over old memory.
     - Do NOT answer questions as if you are the customer.
     - Do NOT pretend to be the customer.
-    - Do NOT say that you are doing well.
-    - Do NOT invent information.
-    - Use only the relevant information provided.
-    - If the customer is greeting you or asking how you are,
-    respond briefly and professionally, then address their request.
     - Use the customer's name when available.
     - Never use placeholders such as [Customer Name].
     - Do not include a subject line.
@@ -375,6 +394,46 @@ def send_email_node(state: EmailState, runtime: Runtime[AgentContext]):
         body=state["draft_reply"],
         thread_id=state["thread_id"],
         rfc_message_id=state["rfc_message_id"]
+    )
+
+    return {}
+
+# ================================================== #
+#                 < EXTRACT MEMORY >
+# ================================================== #
+def extract_memory_node(state: EmailState, runtime: Runtime[AgentContext]):
+
+    memory_service = runtime.context.memory_service
+
+    llm = runtime.context.llm
+
+    _, customer_email = parseaddr(
+        state["sender"]
+    )
+
+    structured_llm = llm.with_structured_output(
+        MemoryExtraction
+    )
+
+    prompt = EXTRACT_MEMORY_PROMPT.format(
+        subject=state["subject"],
+        body=state["body"],
+        intent=state["intent"],
+        reply=state["draft_reply"],
+        context=state["context"]
+    )
+
+    result: MemoryExtraction = structured_llm.invoke(prompt)
+
+    memory_service.save_interaction(
+        thread_id=state["thread_id"],
+        subject=state["subject"],
+        customer_email=customer_email,
+        intent=state["intent"],
+        summary=result.summary,
+        resolution=result.resolution,
+        open_issue=result.open_issue,
+        important_facts=result.important_facts
     )
 
     return {}

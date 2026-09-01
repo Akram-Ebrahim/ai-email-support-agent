@@ -16,4 +16,5 @@ class EmailState(TypedDict):
     approved: bool # if human accept to continue
     retry_count: int # retry counter
     error: str # if response is invalid
+    memory: str # user episodic memory
     
