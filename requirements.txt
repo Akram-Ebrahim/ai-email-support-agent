@@ -1,3 +1,5 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+
 # SERVER
 fastapi[standard]
 pydantic
@@ -18,11 +20,11 @@ openai
 langchain-community
 langchain-text-splitters
 langchain-huggingface
-torch --find-links https://download.pytorch.org/whl/cpu
+torch==2.14.0+cpu
 sentence-transformers
 qdrant-client
 
-# Database
+# DATABASE
 sqlalchemy
 alembic
 psycopg[binary]
