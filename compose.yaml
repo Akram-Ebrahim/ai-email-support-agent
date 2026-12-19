@@ -9,6 +9,8 @@ services:
       - "8000:8000"
     volumes:
       - ./data:/app/data
+      - ./token.json:/app/token.json:ro
+      - ./credentials.json:/app/credentials.json:ro
     restart: unless-stopped
   
   # Qdrant Service
