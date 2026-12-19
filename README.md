@@ -1,5 +1,7 @@
 # AI Email Support Agent
 
+Status: work in progress
+
 An AI-powered email support agent built with LangGraph, LangChain, Gmail API, and Groq's OpenAI-compatible API.
 
 The agent can read incoming emails, understand their intent, retrieve relevant information, generate a response, validate it, and eventually send the response back through Gmail.
